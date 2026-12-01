@@ -1,0 +1,44 @@
+name: CI build waste repro (git)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  DEVELOPER: 1
+jobs:
+  sparse:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+        mode: [untraced, traced]
+        rep: [1, 2]
+        exclude:
+        - mode: traced
+          rep: 2
+    name: sparse ${{ matrix.variant }} ${{ matrix.mode }} ${{ matrix.rep }}
+    env:
+      jobname: sparse
+      CI_JOB_IMAGE: ubuntu-22.04
+    runs-on: ubuntu-22.04
+    steps:
+    - uses: actions/checkout@v6
+    - name: Runner hardware
+      run: nproc; free -g | head -2; lscpu | grep -E 'Model name|Thread|Core|Socket'
+    - name: Install other dependencies
+      run: ci/install-dependencies.sh
+    - name: make sparse (untraced, timed)
+      if: matrix.mode == 'untraced'
+      run: |
+        if [ "${{ matrix.variant }}" = after ]; then J="-j$(nproc)"; else J=; fi
+        s=$(date +%s.%N)
+        make $J sparse
+        e=$(date +%s.%N)
+        echo "BUILD_SECONDS sparse ${{ matrix.variant }} $(echo "$e - $s" | bc)" | tee -a $GITHUB_STEP_SUMMARY
+    - uses: LalitMaganti/buildprof@v0.3.0
+      if: matrix.mode == 'traced'
+      with:
+        artifact-name: git-sparse-${{ matrix.variant }}
+        command: |
+          if [ "${{ matrix.variant }}" = after ]; then J="-j$(nproc)"; else J=; fi
+          make $J sparse
